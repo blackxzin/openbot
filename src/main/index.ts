@@ -141,12 +141,12 @@ import { KeepAwake } from "./keep-awake";
 import { stopAppImageCrashpadHandlerAtExit } from "./linux-appimage-crashpad";
 import { relaunchApp } from "./linux-appimage-relaunch";
 import { installLinuxDesktopEntry } from "./linux-desktop-entry";
-import { configureLinuxGpu, readLinuxGpuMode } from "./linux-gpu-mode";
+import { configureLinuxGpu, linuxGpuXWaylandFallback, readLinuxGpuMode } from "./linux-gpu-mode";
 import { configureLinuxPasswordStore } from "./linux-password-store";
 import {
   keepAboveAppsXWayland,
   restartOnXWaylandForAboveApps,
-  restartOnXWaylandForSoftwareRendering,
+  restartOnXWaylandForGpuFallback,
   restartOnXWaylandWithoutMonitor,
   setAboveAppsXWayland,
   takeXWaylandRestartMarker,
@@ -372,9 +372,9 @@ if (
   !(serverMode || hostedServer || localServerChildEnvironment) &&
   ((await Effect.runPromise(restartOnXWaylandForAboveApps(process.env, app.getPath("userData")))) ||
     (await Effect.runPromise(
-      restartOnXWaylandForSoftwareRendering(
+      restartOnXWaylandForGpuFallback(
         process.env,
-        !readLinuxGpuMode(app.getPath("userData"), false).hardwareAcceleration,
+        linuxGpuXWaylandFallback(readLinuxGpuMode(app.getPath("userData"), false)),
       ),
     )) ||
     (await Effect.runPromise(restartOnXWaylandWithoutMonitor(process.env))))
@@ -443,6 +443,10 @@ if (hasSingleInstanceLock) {
     logger.info("The agent dock or the Dynamic Island shows above other apps, so OpenBot uses XWayland.");
   if (startedOnXWayland === "software-rendering")
     logger.info("Software rendering is on, so OpenBot uses XWayland: on Wayland its window can stay empty.");
+  if (startedOnXWayland === "angle-vulkan")
+    logger.info(
+      "ANGLE with Vulkan is on after a GPU crash, so OpenBot uses XWayland: Wayland does not support Vulkan.",
+    );
 }
 configureLinuxGpu({
   userDataPath: app.getPath("userData"),

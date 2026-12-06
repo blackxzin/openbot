@@ -17,7 +17,8 @@ const logger = createOpenBotLogger("main");
 const RESTART_MARKER = "OPENBOT_XWAYLAND_RESTART";
 const LAUNCHER_PLATFORM_MARKER = "OPENBOT_XWAYLAND_LAUNCHER_PLATFORM";
 const ABOVE_APPS_OVER_LAUNCHER_FILE = "above-apps-xwayland-over-launcher";
-export type XWaylandRestartReason = "monitor" | "above-apps" | "software-rendering";
+export type GpuFallbackXWaylandReason = "software-rendering" | "angle-vulkan";
+export type XWaylandRestartReason = "monitor" | "above-apps" | GpuFallbackXWaylandReason;
 export type AboveAppsFeature = "agent-dock" | "dynamic-island";
 const ABOVE_APPS_XWAYLAND_FILES: Record<AboveAppsFeature, string> = {
   "agent-dock": "agent-dock-xwayland",
@@ -61,6 +62,11 @@ function launcherPlatform(argv: readonly string[]): string | null {
 
 function runsOnWayland(): boolean {
   return app.commandLine.getSwitchValue("ozone-platform") === "wayland";
+}
+
+export function chromiumRunsOnWayland(): boolean {
+  const platform = app.commandLine.getSwitchValue("ozone-platform");
+  return platform ? platform === "wayland" : chromiumChoosesWayland();
 }
 
 function chromiumChoosesWayland(): boolean {
@@ -158,7 +164,7 @@ export function takeXWaylandRestartMarker(
   const index = argv.lastIndexOf(X11_ARGUMENT);
   if (index > 0) argv.splice(index, 1);
   if (launcher) argv.push(`${PLATFORM_PREFIX}${launcher}`);
-  return marker === "above-apps" || marker === "software-rendering" ? marker : "monitor";
+  return marker === "above-apps" || marker === "software-rendering" || marker === "angle-vulkan" ? marker : "monitor";
 }
 
 export function ozonePlatformArguments(): string[] {
@@ -264,17 +270,17 @@ export const restartOnXWaylandForAboveApps = Effect.fn("restartOnXWaylandForAbov
   );
 });
 
-export const restartOnXWaylandForSoftwareRendering = Effect.fn("restartOnXWaylandForSoftwareRendering")(function* (
+export const restartOnXWaylandForGpuFallback = Effect.fn("restartOnXWaylandForGpuFallback")(function* (
   environment: NodeJS.ProcessEnv,
-  softwareRendering: boolean,
+  fallback: GpuFallbackXWaylandReason | null,
 ) {
-  if (process.platform !== "linux" || !softwareRendering || !chromiumChoosesWayland() || !environment.DISPLAY)
+  if (process.platform !== "linux" || fallback === null || !chromiumChoosesWayland() || !environment.DISPLAY)
     return false;
-  return yield* startOnX11(environment, "software-rendering").pipe(
+  return yield* startOnX11(environment, fallback).pipe(
     Effect.as(true),
     Effect.catch((error) =>
       Effect.sync(() => {
-        logger.warn("Could not start OpenBot on XWayland for software rendering:", toLogValue(error.cause));
+        logger.warn(`Could not start OpenBot on XWayland for the GPU fallback (${fallback}):`, toLogValue(error.cause));
         return false;
       }),
     ),

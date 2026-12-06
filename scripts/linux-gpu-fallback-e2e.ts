@@ -80,6 +80,24 @@ try {
   await quit(launch);
   const crashRecord = JSON.parse(readFileSync(join(data, GPU_CRASH_FILE), "utf8"));
   assert.equal(crashRecord.version, 2, "the crash file has the current record version");
+  assert.equal(crashRecord.angleVulkan, undefined, "a crash on the default GPU path is not an ANGLE Vulkan crash");
+
+  launch = await start(data, 1_000, {}, ["--ozone-platform=x11"]);
+  assert.deepEqual(launch.ready.mode, { hardwareAcceleration: true, reason: "angle-vulkan-after-gpu-crash" });
+  assert.equal(launch.ready.hardwareAccelerationEnabled, true);
+  const angleGpuProcess = await until(() => descendantWithType(launch.ready.pid, "gpu-process"), "a GPU process");
+  assert.equal(
+    processArguments(angleGpuProcess).includes("--use-angle=vulkan"),
+    true,
+    "the start after a GPU crash runs ANGLE on Vulkan",
+  );
+  steps.push({ step: "ANGLE Vulkan after gpu crash", ready: launch.ready, gpuProcess: angleGpuProcess });
+  process.kill(angleGpuProcess, "SIGSEGV");
+  await until(
+    () => JSON.parse(readFileSync(join(data, GPU_CRASH_FILE), "utf8")).angleVulkan === true,
+    "the ANGLE Vulkan GPU crash marks the crash file",
+  );
+  await quit(launch);
 
   launch = await start(data, 1_000);
   assert.deepEqual(launch.ready.mode, { hardwareAcceleration: false, reason: "gpu-process-crash" });

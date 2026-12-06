@@ -4,6 +4,7 @@ import { isDynamicRecord, isString } from "@openbot/contracts/runtime-values";
 import { createOpenBotLogger, toLogValue } from "@openbot/logging";
 import { app, type Details, powerMonitor } from "electron";
 import { isMissingFileError } from "../backend/file-errors";
+import { chromiumRunsOnWayland, type GpuFallbackXWaylandReason } from "./linux-wayland-output";
 import { countCrashDumps } from "./run-marker";
 
 const GPU_START_FILE = "gpu-start.json";
@@ -19,12 +20,14 @@ const GPU_FAILURE_REASONS: ReadonlySet<Details["reason"]> = new Set([
 const GPU_EXIT_ON_CONTEXT_LOST = 34 << 8;
 const GPU_RESTART_LOOP_LIMIT = 10;
 const GPU_RESTART_LOOP_WINDOW_MS = 60_000;
+const ANGLE_VULKAN_FEATURES = ["Vulkan", "VulkanFromANGLE", "DefaultANGLEVulkan"];
 
 const logger = createOpenBotLogger("linux-gpu");
 
 interface GpuFailureRecord {
   chromium: string;
   retried: boolean;
+  angleVulkan: boolean;
 }
 
 interface UnfinishedStart extends GpuFailureRecord {
@@ -37,6 +40,7 @@ type LinuxGpuModeReason =
   | "environment-off"
   | "environment-on"
   | "gpu-process-crash"
+  | "angle-vulkan-after-gpu-crash"
   | "unfinished-start"
   | "unfinished-start-retry"
   | "default";
@@ -60,7 +64,12 @@ function resolveLinuxGpuMode(input: LinuxGpuModeInput): LinuxGpuMode {
   if (input.disableGpu === "1") return { hardwareAcceleration: false, reason: "environment-off" };
   if (!input.server && input.disableGpu === "0") return { hardwareAcceleration: true, reason: "environment-on" };
   if (input.crash?.chromium === input.chromiumMajor) {
-    return { hardwareAcceleration: false, reason: "gpu-process-crash" };
+    const unfinishedAngleStart =
+      input.unfinishedStart?.chromium === input.chromiumMajor && input.unfinishedStart.angleVulkan;
+    if (input.server || input.crash.angleVulkan || unfinishedAngleStart) {
+      return { hardwareAcceleration: false, reason: "gpu-process-crash" };
+    }
+    return { hardwareAcceleration: true, reason: "angle-vulkan-after-gpu-crash" };
   }
   if (input.server) return { hardwareAcceleration: true, reason: "server" };
   if (input.unfinishedStart?.chromium === input.chromiumMajor) {
@@ -70,6 +79,15 @@ function resolveLinuxGpuMode(input: LinuxGpuModeInput): LinuxGpuMode {
     return { hardwareAcceleration: true, reason: "unfinished-start-retry" };
   }
   return { hardwareAcceleration: true, reason: "default" };
+}
+
+export function linuxGpuUsesAngleVulkan(mode: LinuxGpuMode): boolean {
+  return mode.reason === "angle-vulkan-after-gpu-crash";
+}
+
+export function linuxGpuXWaylandFallback(mode: LinuxGpuMode): GpuFallbackXWaylandReason | null {
+  if (linuxGpuUsesAngleVulkan(mode)) return "angle-vulkan";
+  return mode.hardwareAcceleration ? null : "software-rendering";
 }
 
 export interface ConfigureLinuxGpuOptions {
@@ -95,7 +113,7 @@ export function configureLinuxGpu(options: ConfigureLinuxGpuOptions): LinuxGpuMo
   const startPath = join(options.userDataPath, GPU_START_FILE);
   const crashPath = join(options.userDataPath, GPU_CRASH_FILE);
   const chromiumMajor = chromiumMajorVersion();
-  const mode = readLinuxGpuMode(options.userDataPath, options.server);
+  const mode = withoutAngleVulkanOnWayland(readLinuxGpuMode(options.userDataPath, options.server));
   if (mode.reason === "not-linux") return mode;
   if (runsWebGlOnCpu(mode, options.server)) app.commandLine.appendSwitch("enable-unsafe-swiftshader");
   if (!mode.hardwareAcceleration) {
@@ -111,13 +129,23 @@ export function configureLinuxGpu(options: ConfigureLinuxGpuOptions): LinuxGpuMo
     }
     return mode;
   }
+  const angleVulkan = linuxGpuUsesAngleVulkan(mode);
+  if (angleVulkan) {
+    startGpuProcessOnAngleVulkan();
+    if (options.ownsInstance) {
+      logger.warn(
+        `The GPU failed before (gpu-process-crash), so OpenBot tries ANGLE with Vulkan. If the GPU fails again, ` +
+          `OpenBot uses software rendering. Remove ${crashPath} or set OPENBOT_DISABLE_GPU=0 to try the default GPU again.`,
+      );
+    }
+  }
   if (options.ownsInstance && mode.reason === "unfinished-start-retry") {
     logger.warn("The previous start stopped before it was confirmed, with no crash dump. The GPU gets one more start.");
   }
   if (mode.reason === "server") startGpuProcessOnSwiftShader(options.ownsInstance);
   if (!options.ownsInstance) return mode;
   if (mode.reason !== "server") {
-    writeGpuFailure(startPath, chromiumMajor, mode.reason === "unfinished-start-retry");
+    writeGpuFailure(startPath, chromiumMajor, { retried: mode.reason === "unfinished-start-retry", angleVulkan });
     const confirmStart = () => removeFile(startPath);
     void app.whenReady().then(() => setTimeout(confirmStart, options.startConfirmMs ?? DEFAULT_START_CONFIRM_MS));
     app.once("before-quit", confirmStart);
@@ -132,7 +160,7 @@ export function configureLinuxGpu(options: ConfigureLinuxGpuOptions): LinuxGpuMo
     if (stopping || details.type !== "GPU" || !GPU_FAILURE_REASONS.has(details.reason)) return;
     if (details.reason === "abnormal-exit" && details.exitCode === GPU_EXIT_ON_CONTEXT_LOST) return;
     logger.warn(`The GPU process stopped (${details.reason}, exit code ${details.exitCode}).`);
-    writeGpuFailure(crashPath, chromiumMajor);
+    writeGpuFailure(crashPath, chromiumMajor, { retried: false, angleVulkan });
   });
   return mode;
 }
@@ -147,6 +175,21 @@ function startGpuProcessOnSwiftShader(ownsInstance: boolean): void {
   app.commandLine.appendSwitch("use-angle", "swiftshader-webgl");
   app.commandLine.appendSwitch("disable-gpu-process-crash-limit");
   if (ownsInstance) quitOnGpuRestartLoop();
+}
+
+function withoutAngleVulkanOnWayland(mode: LinuxGpuMode): LinuxGpuMode {
+  if (!linuxGpuUsesAngleVulkan(mode) || !chromiumRunsOnWayland()) return mode;
+  logger.warn("OpenBot could not start on XWayland, and Wayland does not support ANGLE with Vulkan.");
+  return { hardwareAcceleration: false, reason: "gpu-process-crash" };
+}
+
+function startGpuProcessOnAngleVulkan(): void {
+  if (!app.commandLine.hasSwitch("use-angle")) app.commandLine.appendSwitch("use-angle", "vulkan");
+  const features = app.commandLine
+    .getSwitchValue("enable-features")
+    .split(",")
+    .filter((feature) => feature !== "" && !ANGLE_VULKAN_FEATURES.includes(feature));
+  app.commandLine.appendSwitch("enable-features", [...features, ...ANGLE_VULKAN_FEATURES].join(","));
 }
 
 function quitOnGpuRestartLoop(): void {
@@ -189,7 +232,7 @@ function readGpuFailure(path: string): GpuFailureRecord | undefined {
     const parsed = JSON.parse(text);
     if (!isDynamicRecord(parsed) || parsed.version !== GPU_RECORD_VERSION || !isString(parsed.chromium))
       return undefined;
-    return { chromium: parsed.chromium, retried: parsed.retried === true };
+    return { chromium: parsed.chromium, retried: parsed.retried === true, angleVulkan: parsed.angleVulkan === true };
   } catch {
     return undefined;
   }
@@ -207,12 +250,21 @@ function readUnfinishedStart(path: string): UnfinishedStart | undefined {
   return { ...record, crashed: countCrashDumps(app.getPath("crashDumps"), writtenAt, Number.POSITIVE_INFINITY) > 0 };
 }
 
-function writeGpuFailure(path: string, chromiumMajor: string, retried = false): void {
+function writeGpuFailure(
+  path: string,
+  chromiumMajor: string,
+  { retried, angleVulkan }: Omit<GpuFailureRecord, "chromium">,
+): void {
   try {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     writeFileSync(
       path,
-      JSON.stringify({ version: GPU_RECORD_VERSION, chromium: chromiumMajor, ...(retried ? { retried } : {}) }),
+      JSON.stringify({
+        version: GPU_RECORD_VERSION,
+        chromium: chromiumMajor,
+        ...(retried ? { retried } : {}),
+        ...(angleVulkan ? { angleVulkan } : {}),
+      }),
     );
   } catch (error) {
     logger.warn(`Unable to write ${path}:`, toLogValue(error));
