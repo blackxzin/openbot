@@ -107,3 +107,34 @@
 .mission-grid article p[data-state="unread"]::before {
   background: var(--openbot-accent);
 }
+.mission-detail {
+  margin-block: 8px;
+  font-size: var(--openbot-text-sm);
+  color: var(--openbot-text-secondary);
+  overflow-wrap: anywhere;
+  max-height: 6em;
+  overflow: auto;
+}
+.mission-warning {
+  color: var(--openbot-warning-text);
+}
+.mission-alerts {
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: var(--openbot-radius-md);
+  background: var(--openbot-warning-soft);
+  max-height: 24vh;
+  overflow: auto;
+}
+.mission-alerts h3 {
+  color: var(--openbot-warning-text);
+  margin-bottom: 8px;
+}
+.mission-alerts button {
+  width: 100%;
+  justify-content: flex-start;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}

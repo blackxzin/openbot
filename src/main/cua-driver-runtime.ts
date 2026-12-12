@@ -255,6 +255,7 @@ export class CuaDriverRuntime {
     const command = this.#command ?? this.#executable;
     if (!command || !this.running()) return null;
     const tap = agentId === undefined ? null : this.#tap.addressFor(agentId);
+    if (this.#options.platform === "linux" && !tap && !this.#tap.address) return null;
     return {
       id: COMPUTER_USE_MCP_SERVER_ID,
       name: COMPUTER_USE_MCP_SERVER_NAME,

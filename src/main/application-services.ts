@@ -68,6 +68,7 @@ import {
   BrowserWindow,
   clipboard,
   desktopCapturer,
+  dialog,
   Menu,
   Notification,
   nativeImage,
@@ -2160,8 +2161,46 @@ export async function createApplicationServices({
     isSupportedCuaDriverTarget(process.platform, process.arch) &&
     (await Effect.runPromise(waylandLayerShellAvailable(process.env)));
   const computerUseCursorShows = drawsComputerUseHighlight || cuaDriverDrawsCursor;
+  let askingDesktop = false;
+  async function authorizeDesktop(id: string | null, tool: string, request: string): Promise<boolean> {
+    if (request.length > 1600) return false;
+    if (!id) return tool === "check_permissions" || tool === "health_report";
+    if (askingDesktop || tool === "run_steps") return false;
+    const agent = service.listAgents().find((item) => item.id === id);
+    if (!agent || agent.computerUse === false) return false;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 45_000);
+    askingDesktop = true;
+    try {
+      const result = await dialog.showMessageBox({
+        type: "question",
+        title: "OpenBot · Linux",
+        message: "Permitir esta ação no computador uma vez?",
+        signal: controller.signal,
+        detail: [redactSecrets(agent.name), tool, redactSecrets(request)].join("\n\n"),
+        buttons: ["Negar", "Permitir uma vez"],
+        cancelId: 0,
+        defaultId: 0,
+        noLink: true,
+      });
+      return (
+        !controller.signal.aborted &&
+        result.response === 1 &&
+        service.listAgents().some((item) => item.id === id && item.computerUse !== false)
+      );
+    } finally {
+      clearTimeout(timer);
+      askingDesktop = false;
+    }
+  }
   const cuaDriver = new CuaDriverRuntime({
-    actionTap: new CuaDriverActionTap(Date.now, undefined, compactScreenshot, computerUseForegroundInput),
+    actionTap: new CuaDriverActionTap(
+      Date.now,
+      undefined,
+      compactScreenshot,
+      computerUseForegroundInput,
+      process.platform === "linux" ? authorizeDesktop : undefined,
+    ),
     executable: await Effect.runPromise(resolveCuaDriverExecutable()),
     resolveExecutable: resolveCuaDriverExecutable,
     commandAlias: cuaDriverCommandAlias({

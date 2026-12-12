@@ -57,6 +57,7 @@ interface ObservedRequest {
 }
 
 interface AgentTap {
+  generation: number;
   agentId: string;
   address: string;
   server: Server;
@@ -555,6 +556,7 @@ export class CuaDriverActionTap {
   #onToolCall: (() => void) | null = null;
   readonly #compact: CompactScreenshot | null;
   readonly #foregroundInput: boolean;
+  readonly #authorize?: ((id: string | null, tool: string, request: string) => Promise<boolean>) | undefined;
   #deliveryModeTools: ReadonlySet<string> = new Set();
 
   constructor(
@@ -562,11 +564,13 @@ export class CuaDriverActionTap {
     logger: Logger = defaultLogger,
     compact: CompactScreenshot | null = null,
     foregroundInput = false,
+    authorize?: (id: string | null, tool: string, request: string) => Promise<boolean>,
   ) {
     this.#now = now;
     this.#logger = logger;
     this.#compact = compact;
     this.#foregroundInput = foregroundInput;
+    this.#authorize = authorize;
   }
 
   onAccessibilityRefused(listener: () => void): void {
@@ -645,6 +649,7 @@ export class CuaDriverActionTap {
     if (running?.size === 0) this.#runningThreadIds.delete(agentId);
     const agent = this.#agents.get(agentId);
     if (!agent) return;
+    agent.generation += 1;
     const endsStop = agent.stoppedThreadIds.delete(threadId) && agent.stoppedThreadIds.size === 0;
     if (endsStop) {
       for (const sessionId of agent.endedSessionIds) agent.reviveSessionIds.add(sessionId);
@@ -763,6 +768,7 @@ export class CuaDriverActionTap {
     }
     const server = createServer((client) => this.#join(client, upstream, agent));
     const agent: AgentTap = {
+      generation: 0,
       agentId,
       address,
       server,
@@ -854,7 +860,7 @@ export class CuaDriverActionTap {
     let pending = "";
     let skipping = false;
     const decoder = new StringDecoder("utf8");
-    client.on("data", (chunk: Buffer) => {
+    const consume = async (chunk: Buffer) => {
       pending += decoder.write(chunk);
       let newline = pending.indexOf("\n");
       while (newline >= 0) {
@@ -866,7 +872,19 @@ export class CuaDriverActionTap {
         } else {
           const at = this.#now();
           const request = readRequest(line, at, (windowId) => this.#screenshotWidth(windowId));
-          if (isStopped(agent) && request.tool !== null) {
+          const forwarded = this.#forwarded(line);
+          let denied = false;
+          if (this.#authorize && !request.list) {
+            const generation = agent?.generation;
+            denied =
+              request.tool === null ||
+              isStopped(agent) ||
+              (agent !== null && !this.#runningThreadIds.has(agent.agentId)) ||
+              !(await this.#authorize(agent?.agentId ?? null, request.tool, forwarded)) ||
+              generation !== agent?.generation;
+            if (client.destroyed || daemon.destroyed) return;
+          }
+          if (denied || (isStopped(agent) && request.tool !== null)) {
             answers.reply(stoppedAnswer());
           } else {
             const revive = agent && request.tool !== null ? reviveLine(agent, request.sessionId) : null;
@@ -874,7 +892,7 @@ export class CuaDriverActionTap {
               daemon.write(revive);
               answers.expect("revive");
             }
-            daemon.write(`${this.#forwarded(line)}\n`);
+            daemon.write(`${forwarded}\n`);
             const { tool, list, action, pointer } = request;
             answers.expect(list ? "list" : tool === null ? null : { tool, at });
             if (agent && request.sessionId) agent.sessionIds.add(request.sessionId);
@@ -892,7 +910,7 @@ export class CuaDriverActionTap {
         newline = pending.indexOf("\n");
       }
       if (pending.length > MAX_REQUEST_LINE_BYTES) {
-        if (isStopped(agent)) {
+        if (this.#authorize || isStopped(agent)) {
           end();
           return;
         }
@@ -900,6 +918,12 @@ export class CuaDriverActionTap {
         pending = "";
         skipping = true;
       }
+    };
+    client.on("data", (chunk: Buffer) => {
+      client.pause();
+      void consume(chunk).then(() => {
+        if (!client.destroyed) client.resume();
+      }, end);
     });
   }
 
