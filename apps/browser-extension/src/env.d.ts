@@ -1,4 +1,5 @@
 interface ImportMetaEnv {
+  readonly FIREFOX: boolean;
   readonly VITE_OPENBOT_API_URL: string;
   readonly VITE_OPENBOT_WEB_URL: string;
   readonly VITE_OPENBOT_X_RULES_URL: string;

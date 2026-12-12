@@ -50,7 +50,9 @@ export function SettingsScreen(props: SettingsScreenProps) {
                 checked={sharing()}
                 onChange={(enabled) => void setSharingEnabled(enabled).catch(() => undefined)}
                 label={t("extension.browser.shareTabs")}
-                description={t("extension.browser.shareTabsDescription")}
+                description={t(
+                  import.meta.env.FIREFOX ? "extension.browser.firefox" : "extension.browser.shareTabsDescription",
+                )}
               />
             </div>
             <SharedTabsRow />
@@ -92,7 +94,9 @@ function SharedTabsRow() {
                 <button
                   type="button"
                   class="ext-settings-remove"
-                  aria-label={t("extension.browser.revokeSite", { site: siteName(site) })}
+                  aria-label={t("extension.browser.revokeSite", {
+                    site: siteName(site),
+                  })}
                   onClick={() => void removeAllowedSite(site)}
                 >
                   <Trash2 size={14} aria-hidden="true" />

@@ -64,7 +64,14 @@ export function decodeRunRequest(value: unknown): RunRequest | null {
   try {
     const event = clientBrowserCommandEvent(value.event);
     return event
-      ? { event, labels: { title: title.slice(0, 200), body: body.slice(0, 300), working: working.slice(0, 200) } }
+      ? {
+          event,
+          labels: {
+            title: title.slice(0, 200),
+            body: body.slice(0, 300),
+            working: working.slice(0, 200),
+          },
+        }
       : null;
   } catch {
     return null;
@@ -99,7 +106,7 @@ export interface PresenceAck {
 }
 
 export function decodeSharingEnabled(value: unknown): boolean {
-  return value !== false;
+  return import.meta.env.FIREFOX ? value === true : value !== false;
 }
 
 export function decodeSharingGroupId(value: unknown): number | null {
@@ -121,10 +128,16 @@ export const OFFSCREEN_TARGET_RETRY_MS = 30_000;
 export const OFFSCREEN_TARGET_RETRY_MAX_MS = 5 * 60_000;
 const OFFSCREEN_HOLD_MS = 30_000;
 
-export function nextOffscreenRetryDelayMs(previousBaseMs: number | null): { baseDelayMs: number; delayMs: number } {
+export function nextOffscreenRetryDelayMs(previousBaseMs: number | null): {
+  baseDelayMs: number;
+  delayMs: number;
+} {
   const baseDelayMs =
     previousBaseMs !== null ? Math.min(previousBaseMs * 2, OFFSCREEN_TARGET_RETRY_MAX_MS) : OFFSCREEN_TARGET_RETRY_MS;
-  return { baseDelayMs, delayMs: Math.round(baseDelayMs * (0.5 + Math.random() * 0.5)) };
+  return {
+    baseDelayMs,
+    delayMs: Math.round(baseDelayMs * (0.5 + Math.random() * 0.5)),
+  };
 }
 
 export function nextOffscreenHoldDelayMs(): number {

@@ -35,12 +35,14 @@ function storedValue<T>(key: string, decode: (value: unknown) => T, initial: T):
 export const siteName = (origin: string) => (URL.canParse(origin) ? new URL(origin).host : origin);
 
 export function useSharingEnabled(): () => boolean {
-  return storedValue(SHARING_ENABLED_KEY, decodeSharingEnabled, true);
+  return storedValue(SHARING_ENABLED_KEY, decodeSharingEnabled, !import.meta.env.FIREFOX);
 }
 
 export async function setSharingEnabled(enabled: boolean): Promise<void> {
   await chrome.storage.local.set({ [SHARING_ENABLED_KEY]: enabled });
-  void track("browser_sharing_action", { action: enabled ? "enabled" : "disabled" });
+  void track("browser_sharing_action", {
+    action: enabled ? "enabled" : "disabled",
+  });
 }
 
 export function useAllowedSites(): () => string[] {
@@ -136,7 +138,7 @@ function AskCard(props: { ask: BrowserAsk; onAnswer: (choice: AskChoice) => void
         <Button variant="secondary" size="sm" onClick={() => props.onAnswer("deny")}>
           {t("extension.browser.ask.deny")}
         </Button>
-        <Show when={!sensitive()}>
+        <Show when={!import.meta.env.FIREFOX && !sensitive()}>
           <Button variant="secondary" size="sm" onClick={() => props.onAnswer("always")}>
             {t("extension.browser.ask.allowAlways")}
           </Button>

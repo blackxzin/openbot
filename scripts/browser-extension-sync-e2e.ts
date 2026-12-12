@@ -15,7 +15,7 @@ import { createOpenBotLogger } from "@openbot/logging";
 import { type RemoteRequestRecord, routeTemplate } from "@openbot/team-client/sync-profile";
 import { chromium, type Locator, type Page } from "playwright-core";
 import { argument, connectChannelE2e, WAIT_MS, writeReport } from "./channel-e2e-support";
-import { instrumentRemotePeer, literal, pageNow, settleNetwork, signInDevHost, waitMark } from "./remote-perf-support";
+import { instrumentRemotePeer, pageNow, settleNetwork, signInDevHost, waitMark } from "./remote-perf-support";
 
 declare global {
   interface Window {
@@ -69,7 +69,10 @@ const report: Report = {
 };
 const routeKey = (record: RemoteRequestRecord) => `${record.method} ${record.route}`;
 const rowButton = (page: Page, name: string) =>
-  page.getByRole("button", { name: new RegExp(`^${literal(name)}\\b`) }).first();
+  page
+    .getByRole("button")
+    .filter({ has: page.getByText(name, { exact: true }) })
+    .first();
 
 async function expectNoListCalls(
   page: Page,

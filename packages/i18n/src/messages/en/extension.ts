@@ -33,10 +33,16 @@ export const messages = defineMessages("extension", {
   "extension.home.serverMenu": "Servers and account",
   "extension.home.settings": "Settings",
   "extension.home.signOut": "Sign out",
-  "extension.home.unread": { one: "{count} unread message", other: "{count} unread messages" },
+  "extension.home.unread": {
+    one: "{count} unread message",
+    other: "{count} unread messages",
+  },
   "extension.home.emptyFolder": "No chats in this folder.",
   "extension.create.failed": "Could not create it. Try again.",
-  "extension.channel.members": { one: "{count} agent", other: "{count} agents" },
+  "extension.channel.members": {
+    one: "{count} agent",
+    other: "{count} agents",
+  },
   "extension.channel.empty": "Send a message to the agents in this channel.",
   "extension.channel.working": "The agents are working",
   "extension.channel.ask": "Message {name}",
@@ -88,12 +94,17 @@ export const messages = defineMessages("extension", {
   "extension.x.message.link": "Link to the post:",
   "extension.browser.unsupported": "{server} cannot use shared tabs yet. Update the server.",
   "extension.browser.title": "Shared tabs",
+  "extension.browser.firefox":
+    "Click the OpenBot toolbar icon on a web page to share its title and address while active. Each command needs your approval.",
   "extension.browser.shareTabs": "Share browser tabs",
   "extension.browser.shareTabsDescription":
     "Let agents see open tab titles and page addresses without query parameters, and ask before using a tab.",
   "extension.browser.alwaysAsk":
     "Agents always ask before they type into a password or payment field, download a file, or sign in to a site.",
-  "extension.browser.sitesAllowed": { one: "{count} site allowed", other: "{count} sites allowed" },
+  "extension.browser.sitesAllowed": {
+    one: "{count} site allowed",
+    other: "{count} sites allowed",
+  },
   "extension.browser.noSites": "No site is allowed always. Agents ask on each new site.",
   "extension.browser.revokeSite": "Remove {site}",
   "extension.browser.asks": "Requests from agents",

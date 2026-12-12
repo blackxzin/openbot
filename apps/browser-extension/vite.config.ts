@@ -23,7 +23,7 @@ function analyticsUrl(apiUrl: string, development: boolean): string {
 
 const X_CONTENT_SCRIPT = "x-content.js";
 
-function extensionManifest(apiUrl: string, webUrl: string, development: boolean): Plugin {
+function extensionManifest(apiUrl: string, webUrl: string, development: boolean, firefox: boolean): Plugin {
   return {
     name: "openbot-extension-manifest",
     generateBundle() {
@@ -34,8 +34,16 @@ function extensionManifest(apiUrl: string, webUrl: string, development: boolean)
         name: development ? "OpenBot (Dev)" : "OpenBot",
         description: "Chat with your OpenBot agents beside any page.",
         version: rootPackage.version,
-        icons: { 16: "icons/icon-16.png", 32: "icons/icon-32.png", 48: "icons/icon-48.png", 128: "icons/icon-128.png" },
-        action: { default_title: "OpenBot", default_icon: { 16: "icons/icon-16.png", 32: "icons/icon-32.png" } },
+        icons: {
+          16: "icons/icon-16.png",
+          32: "icons/icon-32.png",
+          48: "icons/icon-48.png",
+          128: "icons/icon-128.png",
+        },
+        action: {
+          default_title: "OpenBot",
+          default_icon: { 16: "icons/icon-16.png", 32: "icons/icon-32.png" },
+        },
         side_panel: { default_path: "sidepanel.html" },
         background: { service_worker: "background.js", type: "module" },
         permissions: [
@@ -70,7 +78,35 @@ function extensionManifest(apiUrl: string, webUrl: string, development: boolean)
           },
         ],
       };
-      this.emitFile({ type: "asset", fileName: "manifest.json", source: `${JSON.stringify(manifest, null, 2)}\n` });
+      const target = firefox
+        ? {
+            manifest_version: 3,
+            name: "OpenBot for Firefox (experimental)",
+            description: manifest.description,
+            version: manifest.version,
+            icons: manifest.icons,
+            action: manifest.action,
+            browser_specific_settings: {
+              gecko: {
+                id: "openbot-sidebar@blackxzin.local",
+                strict_min_version: "140.0",
+              },
+            },
+            sidebar_action: {
+              default_title: "OpenBot",
+              default_panel: "sidepanel.html",
+              open_at_install: false,
+            },
+            background: { scripts: ["background.js"], type: "module" },
+            permissions: ["storage", "activeTab", "scripting", "notifications"],
+            host_permissions: hostPermissions,
+          }
+        : manifest;
+      this.emitFile({
+        type: "asset",
+        fileName: "manifest.json",
+        source: `${JSON.stringify(target, null, 2)}\n`,
+      });
     },
   };
 }
@@ -89,7 +125,12 @@ function xContentScript(development: boolean): Plugin {
           emptyOutDir: false,
           minify: !development,
           sourcemap: development ? "inline" : false,
-          lib: { entry: "src/x-content.ts", formats: ["iife"], name: "openbotX", fileName: () => X_CONTENT_SCRIPT },
+          lib: {
+            entry: "src/x-content.ts",
+            formats: ["iife"],
+            name: "openbotX",
+            fileName: () => X_CONTENT_SCRIPT,
+          },
         },
       });
     },
@@ -97,12 +138,15 @@ function xContentScript(development: boolean): Plugin {
 }
 
 export default defineConfig(({ mode }) => {
+  const firefox = mode === "firefox";
   const development = mode === "development";
   const apiUrl = process.env.VITE_OPENBOT_API_URL ?? PRODUCTION_API_URL;
   const webUrl = process.env.VITE_OPENBOT_WEB_URL ?? (process.env.VITE_OPENBOT_API_URL ? apiUrl : PRODUCTION_WEB_URL);
   return {
     base: "./",
     define: {
+      "import.meta.env.FIREFOX": JSON.stringify(firefox),
+      ...(firefox ? { chrome: "browser" } : {}),
       "import.meta.env.VITE_OPENBOT_API_URL": JSON.stringify(apiUrl),
       "import.meta.env.VITE_OPENBOT_WEB_URL": JSON.stringify(webUrl),
       "import.meta.env.VITE_OPENBOT_ANALYTICS_URL": JSON.stringify(analyticsUrl(apiUrl, development)),
@@ -112,7 +156,7 @@ export default defineConfig(({ mode }) => {
     },
     resolve: { dedupe: ["solid-js", "@solidjs/web", "@solidjs/signals"] },
     build: {
-      outDir: "dist",
+      outDir: firefox ? "dist-firefox" : "dist",
       emptyOutDir: true,
       minify: !development,
       sourcemap: development,
@@ -120,8 +164,9 @@ export default defineConfig(({ mode }) => {
         input: {
           sidepanel: "sidepanel.html",
           microphone: "microphone.html",
-          offscreen: "offscreen.html",
-          background: "src/background.ts",
+          ...(firefox
+            ? { background: "src/firefox-background.ts" }
+            : { offscreen: "offscreen.html", background: "src/background.ts" }),
         },
         output: {
           entryFileNames: (chunk) => (chunk.name === "background" ? "background.js" : "assets/[name]-[hash].js"),
@@ -132,8 +177,8 @@ export default defineConfig(({ mode }) => {
       lazyLanguageCatalogs(),
       tailwindcss(),
       solidPlugin(),
-      extensionManifest(apiUrl, webUrl, development),
-      xContentScript(development),
+      extensionManifest(apiUrl, webUrl, development, firefox),
+      !firefox && xContentScript(development),
     ],
   };
 });

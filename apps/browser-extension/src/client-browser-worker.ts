@@ -33,6 +33,7 @@ import {
   sanitizePresenceUrl,
 } from "./client-browser-messages";
 import { readSession, readSharingEnabled, SESSION_KEY } from "./extension-storage";
+import { firefoxTab, forgetFirefoxTab, runFirefoxCommand } from "./firefox-executor";
 
 const ASK_WAIT_MS = 100_000;
 const DEADLINE_MARGIN_MS = 10_000;
@@ -109,7 +110,7 @@ function presenceTab(tab: chrome.tabs.Tab): ClientTab | null {
   return {
     id: String(tab.id),
     url,
-    title: (tab.title ?? "").slice(0, CLIENT_BROWSER_LIMITS.title),
+    title: import.meta.env.FIREFOX ? new URL(url).hostname : (tab.title ?? "").slice(0, CLIENT_BROWSER_LIMITS.title),
     active: tab.active,
   };
 }
@@ -128,18 +129,34 @@ function buildBrowserPresence(tabs: readonly chrome.tabs.Tab[], currentTabId?: n
 
 async function presence(): Promise<ClientBrowserPresence> {
   if (!(await readSharingEnabled())) return { sharing: false, tabs: [] };
-  const [current] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+  if (import.meta.env.FIREFOX) {
+    const tab = await firefoxTab();
+    return buildBrowserPresence(tab ? [tab] : []);
+  }
+  const [current] = await chrome.tabs.query({
+    active: true,
+    lastFocusedWindow: true,
+  });
   return buildBrowserPresence(await chrome.tabs.query({}), current?.id);
 }
 
 async function addToGroup(tabId: number): Promise<number | null> {
   const tab = await chrome.tabs.get(tabId);
   if (tab.groupId !== chrome.tabGroups.TAB_GROUP_ID_NONE) return null;
-  const [inWindow] = await chrome.tabGroups.query({ title: OPENBOT_GROUP_TITLE, windowId: tab.windowId });
+  const [inWindow] = await chrome.tabGroups.query({
+    title: OPENBOT_GROUP_TITLE,
+    windowId: tab.windowId,
+  });
   const next = inWindow
     ? await chrome.tabs.group({ tabIds: [tabId], groupId: inWindow.id })
-    : await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId: tab.windowId } });
-  await chrome.tabGroups.update(next, { title: OPENBOT_GROUP_TITLE, color: GROUP_COLOR });
+    : await chrome.tabs.group({
+        tabIds: [tabId],
+        createProperties: { windowId: tab.windowId },
+      });
+  await chrome.tabGroups.update(next, {
+    title: OPENBOT_GROUP_TITLE,
+    color: GROUP_COLOR,
+  });
   await writeSharingGroupId(next);
   return next;
 }
@@ -153,12 +170,15 @@ async function readAsks(): Promise<BrowserAsk[]> {
 }
 
 async function writeAsks(asks: BrowserAsk[]): Promise<void> {
-  if (asks.length) await chrome.storage.local.set({ [ASKS_KEY]: asks.map((ask) => ({ ...ask })) });
+  if (asks.length)
+    await chrome.storage.local.set({
+      [ASKS_KEY]: asks.map((ask) => ({ ...ask })),
+    });
   else await chrome.storage.local.remove(ASKS_KEY);
 }
 
 export function startClientBrowser(options: Options): ClientBrowserWorker {
-  installExecutor();
+  if (!import.meta.env.FIREFOX) installExecutor();
   const waiting = new Map<string, (choice: AskChoice | "timeout") => void>();
   let queue: Promise<unknown> = Promise.resolve();
   let changeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -169,7 +189,13 @@ export function startClientBrowser(options: Options): ClientBrowserWorker {
   let downloadListenerTimer: ReturnType<typeof setTimeout> | undefined;
 
   function guardSite(site: string, event: ClientBrowserCommandEvent, labels: AskLabels): DownloadGuard {
-    const guard = downloadGuards.get(site) ?? { event, labels, until: 0, allowed: 0, outcomes: null };
+    const guard = downloadGuards.get(site) ?? {
+      event,
+      labels,
+      until: 0,
+      allowed: 0,
+      outcomes: null,
+    };
     guard.event = event;
     guard.labels = labels;
     guard.until = Date.now() + DOWNLOAD_GUARD_MS;
@@ -241,7 +267,7 @@ export function startClientBrowser(options: Options): ClientBrowserWorker {
         iconUrl: chrome.runtime.getURL("icons/icon-128.png"),
         title: labels.title,
         message: `${labels.body}\n${ask.site}`,
-        requireInteraction: true,
+        ...(import.meta.env.FIREFOX ? {} : { requireInteraction: true }),
       })
       .catch(() => undefined);
     if (!waiting.has(ask.id)) await chrome.notifications.clear(notificationId).catch(() => undefined);
@@ -296,8 +322,8 @@ export function startClientBrowser(options: Options): ClientBrowserWorker {
     if (!isWebUrl(url) || !URL.canParse(url))
       throw new BrowserCommandError("failed", "Agents can use only web pages (http and https).");
     const site = new URL(url).origin;
-    guardSite(site, event, labels);
-    if (kind === "site" && (await approvedSites()).includes(site)) return;
+    if (!import.meta.env.FIREFOX) guardSite(site, event, labels);
+    if (!import.meta.env.FIREFOX && kind === "site" && (await approvedSites()).includes(site)) return;
     const deadline = deadlines.get(event.id) ?? Number.POSITIVE_INFINITY;
     if (Date.now() >= deadline) throw new BrowserCommandError("timeout", LATE);
     const choice = await ask(
@@ -317,11 +343,14 @@ export function startClientBrowser(options: Options): ClientBrowserWorker {
       throw new BrowserCommandError("timeout", LATE);
     if (choice === "timeout")
       throw new BrowserCommandError("timeout", "The person did not answer in time. Ask the person in the chat first.");
-    if (choice === "deny") throw new BrowserCommandError("denied", "The person denied it.");
+    if (choice === "deny" || (import.meta.env.FIREFOX && choice !== "once"))
+      throw new BrowserCommandError("denied", "The person denied it.");
     if (choice === "always" && kind === "site") {
       const stored = (await chrome.storage.local.get(SITES_KEY))[SITES_KEY];
       const sites = isDynamicRecord(stored) ? stored : {};
-      await chrome.storage.local.set({ [SITES_KEY]: { ...sites, [site]: "always" } });
+      await chrome.storage.local.set({
+        [SITES_KEY]: { ...sites, [site]: "always" },
+      });
     }
   }
 
@@ -369,6 +398,12 @@ export function startClientBrowser(options: Options): ClientBrowserWorker {
       if (!(await readSharingEnabled())) {
         return fail("not-shared", "Tab sharing is turned off in the OpenBot extension settings.");
       }
+      if (import.meta.env.FIREFOX) {
+        const result = await runFirefoxCommand(event.command, (url, detail) =>
+          allow(event, labels, "site", url, detail),
+        );
+        return { id: event.id, ok: true, result };
+      }
       const result = await runCommand(event.command, {
         groupId: await sharedGroupId(),
         allow: (kind, url, detail) => allow(event, labels, kind, url, detail),
@@ -405,7 +440,11 @@ export function startClientBrowser(options: Options): ClientBrowserWorker {
     }
     if (message.kind === BROWSER_PRESENCE_MESSAGE) {
       void presence().then(
-        (value) => sendResponse({ sharing: value.sharing, tabs: value.tabs.map((tab: ClientTab) => ({ ...tab })) }),
+        (value) =>
+          sendResponse({
+            sharing: value.sharing,
+            tabs: value.tabs.map((tab: ClientTab) => ({ ...tab })),
+          }),
         () => sendResponse({ sharing: false, tabs: [] }),
       );
       return true;
@@ -416,9 +455,13 @@ export function startClientBrowser(options: Options): ClientBrowserWorker {
   });
 
   chrome.tabs.onUpdated.addListener((_tabId, change) => {
+    if (import.meta.env.FIREFOX && (change.url || change.status === "loading")) forgetFirefoxTab(_tabId);
     if (change.groupId !== undefined || change.url || change.title) changed();
   });
-  chrome.tabs.onRemoved.addListener(() => changed());
+  chrome.tabs.onRemoved.addListener((id) => {
+    if (import.meta.env.FIREFOX) forgetFirefoxTab(id);
+    changed();
+  });
   function holdDownload(item: chrome.downloads.DownloadItem, suggest: () => void): true | undefined {
     const guard = guardOf(item);
     if (!guard) {
@@ -450,23 +493,25 @@ export function startClientBrowser(options: Options): ClientBrowserWorker {
     guard.outcomes?.push(outcome);
     return true;
   }
-  forgetDownloadListenerOfStoppedWorker();
+  if (!import.meta.env.FIREFOX) forgetDownloadListenerOfStoppedWorker();
   chrome.tabs.onActivated.addListener(() => changed());
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
     if (SHARING_ENABLED_KEY in changes) {
       const enabled = decodeSharingEnabled(changes[SHARING_ENABLED_KEY]?.newValue);
+      if (import.meta.env.FIREFOX && !enabled) forgetFirefoxTab();
       void chrome.runtime.sendMessage({ kind: BROWSER_CHANGED_MESSAGE }).catch(() => undefined);
       if (enabled) void hold().catch(() => undefined);
       else setTimeout(() => void options.closeOffscreenIfIdle().catch(() => undefined), 2_000);
       return;
     }
     if (SESSION_KEY in changes) {
+      if (import.meta.env.FIREFOX) forgetFirefoxTab();
       void hold().catch(() => undefined);
     }
   });
   chrome.notifications.onClicked.addListener((id) => {
-    if (id.startsWith(ASK_NOTIFICATION))
+    if (!import.meta.env.FIREFOX && id.startsWith(ASK_NOTIFICATION))
       void chrome.sidePanel.open({ windowId: chrome.windows.WINDOW_ID_CURRENT }).catch(() => undefined);
   });
 
@@ -476,6 +521,7 @@ export function startClientBrowser(options: Options): ClientBrowserWorker {
 
   return {
     panelClosed: () => {
+      if (import.meta.env.FIREFOX) forgetFirefoxTab();
       setTimeout(() => void hold().catch(() => undefined), 1_000);
     },
     busy: () => deadlines.size > 0 || waiting.size > 0,

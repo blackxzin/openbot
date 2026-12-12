@@ -92,7 +92,10 @@ export function SignInScreen(props: SignInScreenProps) {
     try {
       await props.onSignedIn(await signInWithWeb(), "web");
     } catch (error) {
-      void track("account_sign_in_completed", { method: "web", ...signInOutcome(error) });
+      void track("account_sign_in_completed", {
+        method: "web",
+        ...signInOutcome(error),
+      });
       setIssue(issueText(error));
     } finally {
       setBusy(null);
@@ -127,7 +130,10 @@ export function SignInScreen(props: SignInScreenProps) {
     } catch (error) {
       setBusy(null);
       if (current.signal.aborted) return;
-      void track("account_sign_in_completed", { method: "app", ...signInOutcome(error) });
+      void track("account_sign_in_completed", {
+        method: "app",
+        ...signInOutcome(error),
+      });
       setIssue(issueText(error));
       setStep("start");
     }
@@ -136,7 +142,10 @@ export function SignInScreen(props: SignInScreenProps) {
   function cancel() {
     attempt?.abort();
     attempt = null;
-    void track("account_sign_in_completed", { method: "app", result: "cancelled" });
+    void track("account_sign_in_completed", {
+      method: "app",
+      result: "cancelled",
+    });
     setStep("start");
   }
 
@@ -242,7 +251,7 @@ export function SignInScreen(props: SignInScreenProps) {
 
   return (
     <Show
-      when={!withCode() && props.login.status !== "loading"}
+      when={!import.meta.env.FIREFOX && !withCode() && props.login.status !== "loading"}
       fallback={
         <div class="ext-login">
           <AccountLogin
