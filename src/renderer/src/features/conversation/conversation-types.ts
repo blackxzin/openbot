@@ -186,6 +186,8 @@ export interface ConversationProps {
   currentUserEmail: string;
   currentUserChatColor?: AvatarColor | null | undefined;
   isOwnSender: (senderId: string) => boolean;
+  panelRequest?: { agentId: string; pane: "terminal" | "browser" } | null;
+  onPanelHandled?: () => void;
   browserEnabled?: boolean | undefined;
   openLinksInBrowser?: boolean | undefined;
   remoteDesktopEnabled?: boolean | undefined;

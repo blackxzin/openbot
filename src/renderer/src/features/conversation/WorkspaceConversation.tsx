@@ -120,6 +120,8 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
   const { customAgents } = useCustomAgents();
   const localEndpoints = useCustomProviders();
   const {
+    panelRequest,
+    setPanelRequest,
     agentStatus,
     hostAccountLimits,
     agentList,
@@ -582,6 +584,8 @@ export function WorkspaceConversation(props: { account: () => CentralAuthUser })
         currentUserEmail={props.account().email}
         currentUserChatColor={props.account().chatColor}
         isOwnSender={isOwnSender}
+        panelRequest={panelRequest()}
+        onPanelHandled={() => setPanelRequest(null)}
         browserEnabled={
           !platform.landingPreview && !platform.chatWindow && activeServerSupportsCapability("browser-control")
         }

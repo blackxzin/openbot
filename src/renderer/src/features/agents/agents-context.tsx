@@ -56,6 +56,9 @@ const Agents = createSimpleContext({
     const scopeIsCurrent = createScopeGuard();
     const chatWindowAgentId = usePlatform().chatWindow?.agentId;
     let savedAgentId = chatWindowAgentId ?? readAgentSelection(AGENT_SELECTION_STORAGE_KEY)[selectionServerId] ?? "";
+    const [panelRequest, setPanelRequest] = createSignal<{ agentId: string; pane: "terminal" | "browser" } | null>(
+      null,
+    );
     const [activeAgentId, updateActiveAgentId] = createSignal("");
     const [agentChatOpenRevision, setAgentChatOpenRevision] = createSignal(0);
     const [agentSetupOpen, setAgentSetupOpen] = createSignal(false);
@@ -337,6 +340,8 @@ const Agents = createSimpleContext({
       setDuplicatingAgentIds,
       modelOptions,
       setModelOptions,
+      panelRequest,
+      setPanelRequest,
       activeAgentId,
       setActiveAgentId,
       activeAgent,

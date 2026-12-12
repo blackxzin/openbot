@@ -1,0 +1,109 @@
+.mission-control {
+  margin: auto;
+  width: min(1060px, 94vw);
+  max-height: 88vh;
+  padding: 22px;
+  overflow: auto;
+  border: 1px solid var(--openbot-border);
+  border-radius: var(--openbot-radius-xl);
+  background: var(--openbot-bg-canvas);
+  color: var(--openbot-text-primary);
+  box-shadow: 0 22px 80px var(--openbot-shadow-dialog);
+  -webkit-app-region: no-drag;
+}
+.mission-control::backdrop {
+  background: var(--openbot-dialog-overlay);
+}
+.mission-control header,
+.mission-tools,
+.mission-control footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mission-control h2 {
+  font-size: var(--openbot-text-2xl);
+  font-weight: 650;
+  margin-right: auto;
+}
+.mission-tools,
+.mission-control footer {
+  flex-wrap: wrap;
+}
+.mission-tools {
+  margin: 18px 0;
+}
+.mission-control button,
+.mission-control input {
+  font: inherit;
+  font-size: var(--openbot-text-sm);
+  border-radius: var(--openbot-radius-md);
+  border: 1px solid var(--openbot-border);
+  padding: 7px 10px;
+}
+.mission-control button:hover,
+.mission-control button[aria-pressed="true"] {
+  background: var(--openbot-bg-control-hover);
+  border-color: currentColor;
+}
+.mission-control button:focus-visible,
+.mission-control input:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.mission-control input {
+  margin-left: auto;
+  width: min(100%, 280px);
+}
+.mission-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  gap: 12px;
+}
+.mission-grid article {
+  min-width: 0;
+  padding: 16px;
+  border-radius: var(--openbot-radius-card);
+  background: var(--openbot-bg-frame);
+  border: 1px solid var(--openbot-border);
+}
+.mission-grid header div {
+  min-width: 0;
+}
+.mission-grid h3,
+.mission-grid small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mission-grid h3 {
+  font-weight: 600;
+}
+.mission-grid small,
+.mission-tools span {
+  opacity: 0.75;
+}
+.mission-grid p {
+  margin: 18px 0;
+  font-size: var(--openbot-text-sm);
+}
+.mission-grid article p::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--openbot-radius-pill);
+  margin-right: 8px;
+  background: var(--openbot-text-secondary);
+}
+.mission-grid article p[data-state="working"]::before {
+  background: var(--openbot-success);
+}
+.mission-grid article p[data-state="waiting"]::before,
+.mission-grid article p[data-state="limited"]::before {
+  background: var(--openbot-warning);
+}
+.mission-grid article p[data-state="unread"]::before {
+  background: var(--openbot-accent);
+}

@@ -495,6 +495,14 @@ export function ConversationPanels(panelProps: { onOpenUsage?: ((trigger: HTMLBu
     ...(terminalAvailable() ? (["terminal"] as const) : []),
     ...(props.agent || channel ? (["settings"] as const) : []),
   ]);
+  createEffect(
+    () => (props.panelRequest?.agentId === props.agent?.id ? props.panelRequest : null),
+    (request) => {
+      if (!request) return;
+      props.onPanelHandled?.();
+      if (sidePanelPanes().includes(request.pane)) openSidePanelPane(request.pane);
+    },
+  );
   const panelSubagent = createMemo(() => {
     const subagentId = panelSubagentId();
     if (!subagentId) return undefined;
