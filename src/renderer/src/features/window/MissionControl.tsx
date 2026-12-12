@@ -34,13 +34,11 @@ export function MissionControl(props: { close: () => void }) {
   const state = (id: string) => agentStates()[id];
   const matches = (id: string, key: Filter) =>
     key === "all" || (key === "working" ? !!workingTurns()[id] : state(id)?.kind === key);
-  const visible = createMemo(() => {
+  const searched = createMemo(() => {
     const term = search().trim().toLowerCase();
-    return agents().filter(
-      (agent) =>
-        matches(agent.id, filter()) && [agent.name, agent.provider, agent.model].join(" ").toLowerCase().includes(term),
-    );
+    return agents().filter((agent) => [agent.name, agent.provider, agent.model].join(" ").toLowerCase().includes(term));
   });
+  const visible = createMemo(() => searched().filter((agent) => matches(agent.id, filter())));
   function status(id: string) {
     const value = state(id);
     if (!value) return labels.idle;
@@ -75,7 +73,7 @@ export function MissionControl(props: { close: () => void }) {
               aria-pressed={filter() === key() ? "true" : "false"}
               onClick={() => setFilter(key())}
             >
-              {labels[key()]} <span>{agents().filter((a) => matches(a.id, key())).length}</span>
+              {labels[key()]} <span>{searched().filter((a) => matches(a.id, key())).length}</span>
             </Button>
           )}
         </For>
